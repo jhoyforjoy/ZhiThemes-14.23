@@ -48,8 +48,8 @@ jobs:
           HOMEBREW="$(find /tmp/sdkbrew -type d -path '*/target/user/homebrew' | head -1)"
           test -n "$HOMEBREW"
           echo "homebrew dir: $HOMEBREW"
-          sudo mkdir -p /opt/ps5-payload-sdk/target/user
-          sudo cp -a "$HOMEBREW" /opt/ps5-payload-sdk/target/user/homebrew
+          sudo mkdir -p /opt/ps5-payload-sdk/target/user/homebrew
+          sudo cp -a "$HOMEBREW/." /opt/ps5-payload-sdk/target/user/homebrew/
 
       - name: Check SDK
         run: |
