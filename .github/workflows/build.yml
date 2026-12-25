@@ -1,0 +1,56 @@
+name: Build ZhiThemes
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 llvm-18 cmake ninja-build \
+            python3 python3-pyelftools libssl-dev xz-utils curl unzip wget build-essential
+
+      - name: Cache PS5 Payload SDK
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: /opt/ps5-payload-sdk
+          key: ps5-payload-sdk-dfcd88c5-llvm18-v1
+
+      - name: Build PS5 Payload SDK (includes 14.23 / 14.42)
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --filter=blob:none https://github.com/ps5-payload-dev/sdk.git /tmp/ps5-payload-sdk-src
+          git -C /tmp/ps5-payload-sdk-src checkout dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+          export LLVM_CONFIG=/usr/lib/llvm-18/bin/llvm-config
+          export PATH=/usr/lib/llvm-18/bin:$PATH
+          sudo -E make -C /tmp/ps5-payload-sdk-src DESTDIR=/opt/ps5-payload-sdk install
+          cd /tmp/ps5-payload-sdk-src
+          sudo -E env PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk LLVM_CONFIG=$LLVM_CONFIG PATH=$PATH ./libcxx.sh
+
+      - name: Check SDK
+        run: |
+          ls -la /opt/ps5-payload-sdk/bin/prospero-cmake /opt/ps5-payload-sdk/target/lib/libc++.a
+
+      - name: Build ZhiThemes.elf
+        env:
+          PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
+          LLVM_CONFIG: /usr/lib/llvm-18/bin/llvm-config
+        run: |
+          chmod +x scripts/build_zhithemes.sh src/scripts/*.sh
+          ./scripts/build_zhithemes.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZhiThemes-elf
+          path: release/ZhiThemes.elf
+          if-no-files-found: error
