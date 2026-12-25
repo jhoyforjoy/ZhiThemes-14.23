@@ -1161,8 +1161,11 @@ void zt_memory_log(pid_t pid, const char *why) {
            v_acc - v_acc_seen, v_ref - v_ref_seen);
   v_acc_seen = v_acc;
   v_ref_seen = v_ref;
-  zt_logl('H', "health (%s): %s | %s | reloads %d | injection %d | %s", why, mono_text,
-          zt_stats_memory_line().c_str(), reloads, inject_number(), video_text);
+  std::string shell_stats;
+  if (why && strcmp(why, "minute") == 0)
+    shell_stats = " | shell " + zt_stats_json();
+  zt_logl('H', "health (%s): %s | %s | reloads %d | injection %d | %s%s", why, mono_text,
+          zt_stats_memory_line().c_str(), reloads, inject_number(), video_text, shell_stats.c_str());
 }
 
 /* diagnostic build: the modules loaded in this ShellUI, for comparing

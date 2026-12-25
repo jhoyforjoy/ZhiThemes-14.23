@@ -710,7 +710,8 @@
      = a reload kept the context (and its timers) */
   globalThis.__ztEvals = (globalThis.__ztEvals || 0) + 1;
   if (globalThis.__theme) return;
-  var T = globalThis.__theme = { done: {}, doneN: {}, errors: 0, hooked: false, ctaStyles: [] };
+  var T = globalThis.__theme = { done: {}, doneN: {}, errors: 0, hooked: false, ctaStyles: [],
+                                 pf: { calls: 0, ms: 0 } };
   /* ZhiThemes off ("PS5 default" in Options > ZhiThemes, or a USB
      stick with ZhiThemes/no_theme): only the Home runs this file, with the
      factory values, and only adds Options menu > ZhiThemes (afterModule) */
@@ -1146,9 +1147,11 @@
      carousel module 596 (tile style + translateY of selectedN), Tile module
      618/152 (image style, texture size), module 24 row heights, name block
      (TITLE_Y), details view (MINIMIZED_EXP_MARGIN_TOP), focusTrap (903). */
+  var tileRatioCache;
   function tileRatio() {
+    if (tileRatioCache !== undefined) return tileRatioCache;
     /* an older theme file may still say tileRatio: 1.5 */
-    return THEME.tileVertical === true || Number(THEME.tileRatio) > 1.01 ? 1.5 : 1;
+    return (tileRatioCache = THEME.tileVertical === true || Number(THEME.tileRatio) > 1.01 ? 1.5 : 1);
   }
   function tileHeight() { return Math.round(THEME.tileSize * tileRatio()); }
   /* the hub view's small tile sized by its height (focused shape in a
@@ -1749,14 +1752,17 @@
      titleMode picks the game or the fake title, never both: with 'fake' the
      game title shows only once the focus is in the hub. Empty titleMode =
      the old fields (nameCopy / homeTitle / hideTitle). */
+  var oldTitlesCache;
   function oldTitles() {
+    if (oldTitlesCache !== undefined) return oldTitlesCache;
     var m = String(THEME.titleMode || '').toLowerCase();
-    return m !== 'game' && m !== 'fake' && m !== 'none';
+    return (oldTitlesCache = m !== 'game' && m !== 'fake' && m !== 'none');
   }
+  var titleModeCache;
   function titleMode() {
-    if (!oldTitles()) return String(THEME.titleMode).toLowerCase();
-    if (THEME.nameCopy || THEME.homeTitle) return 'fake';
-    return THEME.hideTitle ? 'none' : 'game';
+    if (titleModeCache !== undefined) return titleModeCache;
+    if (!oldTitles()) return (titleModeCache = String(THEME.titleMode).toLowerCase());
+    return (titleModeCache = THEME.nameCopy || THEME.homeTitle ? 'fake' : THEME.hideTitle ? 'none' : 'game');
   }
   /* the text of the tile title; the old Big name hid it with hideOriginalName */
   function tileTextHidden() {
@@ -2503,10 +2509,12 @@
      view the new width and the <Tile /> element a new prop, so the Tile
      draws again: its image wrapper (testID experience-switcher-<ID>) and
      Image (found by its uri) get the shape's size and picture. */
+  var focusFormatCache;
   function focusFormat() {
+    if (focusFormatCache !== undefined) return focusFormatCache;
     var v = String(THEME.focusShape || '').trim();
     var f = v === 'steam' ? '92x43' : v === 'vertical' ? '2x3' : '';
-    return f && f !== tileFormat() ? f : '';
+    return (focusFormatCache = f && f !== tileFormat() ? f : '');
   }
   function formatRatio(f) { return f === '2x3' ? 1.5 : f === '92x43' ? 43 / 92 : 1; }
   /* the focused shape in the row's (unscaled) tile size: same height */
@@ -3378,8 +3386,11 @@
       return React.createElement(View, p, inner(props));
     });
   }
+  var detachedCache = null;
   function detached() {
-    return { search: THEME.searchDetached, settings: THEME.settingsDetached, profile: THEME.profileDetached };
+    return detachedCache || (detachedCache = {
+      search: THEME.searchDetached, settings: THEME.settingsDetached, profile: THEME.profileDetached
+    });
   }
   /* the original button component (the same one the bar uses) somewhere else */
   /* The bar gives each icon its props (module 100: Profile gets connected,
@@ -3424,11 +3435,13 @@
   /* at the height of the bar but left of the tabs (Games / Media start at
      84 + tabsX): the tabs layer has canMoveLeft false and the icon stayed in
      'home-system', on the right; it gets its own layer too */
+  var tabsStartCache;
   function tabsStart() {
+    if (tabsStartCache !== undefined) return tabsStartCache;
     /* centred tabs: their left edge depends on the names; ~300 px left of the centre */
     var part = tabsAlignPart(), start = 84 + (THEME.tabsX || 0);
     if (part > 0) start += ((THEME.tabsWidth > 0 ? THEME.tabsWidth : 1752) - 600) * part;
-    return start;
+    return (tabsStartCache = start);
   }
   function leftOfTabs(pre) {
     return !offBar(pre) && iconScreen(pre)[0] + 52 < tabsStart();
@@ -3533,11 +3546,12 @@
      ~255180). The tabs layer's leftCandidate reached Settings but not Profile, so left on the first tab also focuses the icon by its ref */
   var tabKeys = {};
   function leftIconOfTabs() {
+    if (T.leftIconCache !== undefined) return T.leftIconCache;
     var left = null, list = shownIcons().concat(['powerBtn', 'trophyBtn']);
     list.forEach(function (pre) {
       if (anyLeftOfTabs(pre) && (!left || iconPos(pre)[0] > iconPos(left)[0])) left = pre;
     });
-    return left;
+    return (T.leftIconCache = left);
   }
   /* Favourites first is only drawn (tabsOrder): the PS5 still moves
      left / right between the tabs in the Home's order (Games, Media, ...,
@@ -3548,6 +3562,8 @@
   T.tabRefs = {};
   var tabRefFns = {}, tabRightKeys = {}, TAB_END_SFX = ['up', 'down'], TAB_END_SFX_RIGHT = ['up', 'down', 'right'];
   function tabsReordered() {
+    /* spaceOrder only changes anything with the Favourites tab first */
+    if (!(THEME.tabFavOn && THEME.tabFavFirst !== false)) return false;
     var on = spaceOrder(), home = Array.isArray(T.spaceIds) ? T.spaceIds : on;
     return on.join(',') !== home.join(',');
   }
@@ -3667,13 +3683,16 @@
     return [ICON_X[pre] + 104 * gone + (THEME.iconsX || 0) - (THEME.clockGap || 0) + (THEME[pre + 'X'] || 0),
             iconY(pre)];
   }
+  var HIDE_ICON = { search: 'hideSearch', settings: 'hideSettings', profile: 'hideProfile' };
   function iconShown(pre) {
-    return !THEME['hide' + pre.charAt(0).toUpperCase() + pre.slice(1)];
+    return !THEME[HIDE_ICON[pre] || ('hide' + pre.charAt(0).toUpperCase() + pre.slice(1))];
   }
+  var shownIconsCache = null;
   function shownIcons() {
+    if (shownIconsCache) return shownIconsCache;
     var list = [];
     for (var name in ICONS) if (iconShown(ICONS[name])) list.push(ICONS[name]);
-    return list;
+    return (shownIconsCache = list);
   }
   function rowTop() { return 126 + (THEME.rowOffsetY || 0); }
   function rowMid() { return rowTop() + (THEME.focusSize || 168) / 2; }
@@ -3835,12 +3854,14 @@
   /* the icons we move between ourselves (ref.focus): the PS5 saw the cursor
      not moving and played its "cannot move" sound; like the tabs, that sound
      is off there (we play the move sound) */
-  var ICON_NO_END_SFX = [];
+  var NO_END_SFX = [];
   function iconSfx(props) {
-    var ours = [props.onUpKeyDown, props.onDownKeyDown, props.onLeftKeyDown, props.onRightKeyDown]
-      .some(function (k) { return k && k.__ztIcon; });
-    if (!ours) return;
-    props.cursorEndSFXEnabledDirection = ICON_NO_END_SFX;
+    if (!((props.onUpKeyDown && props.onUpKeyDown.__ztIcon) ||
+          (props.onDownKeyDown && props.onDownKeyDown.__ztIcon) ||
+          (props.onLeftKeyDown && props.onLeftKeyDown.__ztIcon) ||
+          (props.onRightKeyDown && props.onRightKeyDown.__ztIcon)))
+      return;
+    props.cursorEndSFXEnabledDirection = NO_END_SFX;
     if (!T.done['icon sounds']) done('icon sounds (own move sound)');
   }
   /* every section of the game hub hidden: nothing there takes the focus, and
@@ -3907,6 +3928,7 @@
       h.measureInWindow(function (x, y, w, hh) {
         if (typeof x !== 'number' || typeof y !== 'number') return;
         T.barBox[pre] = [x, y, w || 104, hh || 56];
+        T.leftIconCache = undefined; /* places changed: the icons left of the tabs again */
         if (!T.done['bar box ' + pre]) done('bar box ' + pre + ' ' + Math.round(x) + ',' + Math.round(y));
       });
     } catch (e) { if (!T.done['bar box ' + pre]) done('bar box ' + pre + ': ' + e); }
@@ -4055,6 +4077,7 @@
     });
   }
   function topIcons(props, type) {
+    T.pf.topIcons = (T.pf.topIcons || 0) + 1;
     /* other symbol: the props that Search / Settings give module 270 */
     if (props.testID === 'system-search' || props.testID === 'system-settings') {
       /* the bar button itself, for the extra bar buttons */
@@ -4106,10 +4129,17 @@
     }
   }
   function seeRow(props) {
+    T.pf.seeRow = (T.pf.seeRow || 0) + 1;
     /* the View around the row (experienceSwitcherWrapper) */
     /* only with icons that way: a handler of ours that lets the key through
        changed the stock path (down went into an empty hub) */
-    var isWrap = THEME.iconsNav && T.rowWrapStyle && props.style && hasStyle(props.style, T.rowWrapStyle);
+    var isWrap = false, wst = props.style;
+    if (THEME.iconsNav && T.rowWrapStyle && wst) {
+      if (wst === T.rowWrapStyle) isWrap = true;
+      else if (Array.isArray(wst))
+        for (var wi = 0; wi < wst.length && !isWrap; wi++)
+          isWrap = wst[wi] === T.rowWrapStyle || (Array.isArray(wst[wi]) && hasStyle(wst[wi], T.rowWrapStyle));
+    }
     var isRow = 'LazyTileOptionsMenu' in props && typeof props.onDownKeyDown === 'function';
     if (!isWrap && !isRow) return;
     var below = shownIcons().some(belowRow), above = shownIcons().some(aboveRow);
@@ -7138,6 +7168,7 @@
   }
   /* jsx: the OptionsMenuPS element */
   function optionsMenu(props) {
+    T.pf.optionsMenu = (T.pf.optionsMenu || 0) + 1;
     if (!('contextItems' in props) || !('globalItems' in props) || !('targetComponent' in props) ||
         typeof props.onRequestClose !== 'function') return;
     /* the Power button's own menu stays where it is */
@@ -11069,6 +11100,7 @@
     return Wrapped;
   }
   function sysStyle(type, props) {
+    T.pf.sysStyle = (T.pf.sysStyle || 0) + 1;
     var name = typeof type === 'string' ? type : '';
     if (/^RCTMenuList/.test(name) && !/Selectable/.test(name) && !props.isPopupMenuItem) {
       var rowStyle = sysBoxStyle('sysRow'), gap = sysNum(THEME.sysRowGap);
@@ -11541,7 +11573,7 @@
   }
   function wrapJsx(fn) {
     if (typeof fn !== 'function' || fn.__theme) return fn;
-    var wrapped = function (type, props) {
+    var core = function (type, props) {
       if (props && typeof props.testID === 'string') bbTestId(props.testID);
       if (SYS_APP) {
         if (props && typeof props === 'object') {
@@ -11905,15 +11937,17 @@
         if (!T.done['font style']) done('font style');
       }
       if (APP === 'home' && props && typeof props === 'object') {
-        if (!PLAIN && props.focusable === true && typeof props.name === 'string' && props.name)
+        T.pf.home = (T.pf.home || 0) + 1;
+        var tid = props.testID, pname = props.name;
+        if (!PLAIN && props.focusable === true && typeof pname === 'string' && pname)
           try { qrTileKeys(props); } catch (e) { T.errors++; logE('about QR keys: ' + e); }
-        topIcons(props, type);
-        seeRow(props);
-        tileLeftKeys(props);
+        if (tid === 'system-search' || tid === 'system-settings' || THEME.iconsNav) topIcons(props, type);
+        if (THEME.iconsNav || ('LazyTileOptionsMenu' in props && typeof props.onDownKeyDown === 'function')) seeRow(props);
+        if (THEME.iconsNav && props.focusable === true && typeof pname === 'string') tileLeftKeys(props);
         iconSfx(props);
-        rowDataSeen(props);
-        favEmptyItem(props);
-        hubLayer(props);
+        if ('selectedItem' in props) rowDataSeen(props);
+        if (props.experience && extraTabsOn()) favEmptyItem(props);
+        if (tid === 'experience-switcher-focus-layer') hubLayer(props);
         if ('hubUrl' in props && 'focusLayerName' in props) {
           libraryHub(props);
           hubFocusRelay(props);
@@ -11932,20 +11966,25 @@
              seconds (the first game's title over the folder title) */
           if (THEME.folders && T.React && typeof T.React.useState === 'function') hubGateProps = props;
         }
-        tabItem(props);
-        spaceKeyProps(props);
-        tabSeen(props);
-        tabPill(props);
-        tabIcons(props);
-        tabEnds(props);
-        tabWorm(props);
-        barReveal(props);
-        if (THEME.menuMove || THEME.menuNoDim) optionsMenu(props);
-        strandProbe(props);
-        strandTune(props);
-        strandFollow(props);
-        strandName(props);
-        strandLogo(props);
+        var isTabName = typeof pname === 'string' && pname.indexOf('space-switcher') === 0;
+        if (isTabName) tabItem(props);
+        if (typeof props.onRKeyDown === 'function' && typeof props.onLKeyDown === 'function') spaceKeyProps(props);
+        if (isTabName) {
+          tabSeen(props);
+          tabPill(props);
+          tabIcons(props);
+          tabEnds(props);
+          tabWorm(props);
+          barReveal(props);
+        }
+        if ((THEME.menuMove || THEME.menuNoDim) && 'contextItems' in props) optionsMenu(props);
+        if ('selectedItem' in props) {
+          strandProbe(props);
+          strandTune(props);
+          strandFollow(props);
+          strandName(props);
+          strandLogo(props);
+        }
         if (props.focusCustomSettings && typeof props.focusCustomSettings === 'object') {
           rowLayer(props);
           topLayers(props);
@@ -12045,18 +12084,18 @@
         if (THEME.tileNameFontStyle) merge(nameStyle, fontStyle(THEME.tileNameFontStyle));
         props.style = [props.style, nameStyle];
       }
-      if ((THEME.footer || THEME.bgDim > 0 || THEME.bgGradient > 0 || THEME.bgOverlayOn || videoUri() || bgVideosUsed() ||
+      if (T.root && props && typeof props === 'object' && props.style === T.root &&
+          ((APP === 'home' && !PLAIN) || THEME.footer || THEME.bgDim > 0 || THEME.bgGradient > 0 || THEME.bgOverlayOn || videoUri() || bgVideosUsed() ||
            THEME.bgVignette > 0 || THEME.bgEdges > 0 || THEME.particlesOn || THEME.ownClock ||
            THEME.topBarBgOn || THEME.footerBgOn || titleMode() === 'fake' || THEME.logoOn ||
            THEME.box1On || THEME.box2On || THEME.box3On || THEME.user ||
            THEME.searchDetached || THEME.settingsDetached || THEME.profileDetached || THEME.iconsNav ||
            THEME.fakeTrophies || THEME.deco1On || THEME.deco2On || THEME.deco3On || THEME.deco4On ||
-           THEME.folders || THEME.menuMove || THEME.playInfoOn || extraTabsOn() || THEME.animToast || THEME.debugOverlay ||
-           (APP === 'home' && !PLAIN)) &&
-          T.root && props && typeof props === 'object' && props.style === T.root) {
+           THEME.folders || THEME.menuMove || THEME.playInfoOn || extraTabsOn() || THEME.animToast || THEME.debugOverlay)) {
         var children = props.children;
         children = Array.isArray(children) ? children.slice() : children == null ? [] : [children];
         T.rootRenders = (T.rootRenders || 0) + 1;
+        T.pf.root = (T.pf.root || 0) + 1;
         var bg = backgroundElements();
         if (bg.length) {
           /* the whole back layer (videos too) goes up with the Home and
@@ -12113,6 +12152,16 @@
         catch (e) { T.errors++; logE('hub page gate: ' + e); }
       }
       return fn.apply(this, arguments);
+    };
+    var wrapped = function (type, props) {
+      var pf = T.pf;
+      var t0 = pf ? Date.now() : 0;
+      var out = core.apply(this, arguments);
+      if (pf) {
+        pf.calls++;
+        pf.ms += Date.now() - t0;
+      }
+      return out;
     };
     wrapped.__theme = true;
     return wrapped;
@@ -13141,7 +13190,7 @@
       try { copiesPrune(); } catch (e) { log('copies prune: ' + e, 'W'); }
       var busy = Object.keys(T.doneN).map(function (k) { return [k, T.doneN[k] - (doneSeen[k] || 0)]; })
         .filter(function (x) { return x[1] > 0; })
-        .sort(function (a, b) { return b[1] - a[1]; }).slice(0, 3);
+        .sort(function (a, b) { return b[1] - a[1]; }).slice(0, 6);
       Object.keys(T.doneN).forEach(function (k) { doneSeen[k] = T.doneN[k]; });
       var rootSeen = rootLast;
       rootLast = T.rootRenders || 0;
@@ -13153,6 +13202,12 @@
           (busy.length ? ' | busiest: ' + busy.map(function (x) {
             return String(x[0]).slice(0, 40) + ' x' + x[1];
           }).join(', ') : ''), 'H');
+      var pf = T.pf || {};
+      log('perf: wrapJsx ' + (pf.calls || 0) + ' calls, ' + (pf.ms || 0) + ' ms | home ' + (pf.home || 0) +
+          ' | topIcons ' + (pf.topIcons || 0) + ' | seeRow ' + (pf.seeRow || 0) +
+          ' | optionsMenu ' + (pf.optionsMenu || 0) + ' | sysStyle ' + (pf.sysStyle || 0) +
+          ' | root ' + (pf.root || 0), 'H');
+      if (pf) pf.calls = pf.ms = pf.home = pf.topIcons = pf.seeRow = pf.optionsMenu = pf.sysStyle = pf.root = 0;
       worst = 0;
     }
     T.healthLine = healthLine; /* (harness) */
