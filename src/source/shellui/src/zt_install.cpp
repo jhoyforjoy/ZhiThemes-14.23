@@ -625,6 +625,11 @@ std::string install_one(const std::string &path, const std::string &stem, std::s
   return "";
 }
 
+bool exists(const std::string &p) {
+  struct stat st = {};
+  return stat(p.c_str(), &st) == 0;
+}
+
 struct Found {
   std::string path, name, from;
   long long size = 0, mtime = 0;
@@ -776,11 +781,6 @@ namespace {
 
 const char *const kStockFile = ZT_DIR "/no_theme";
 std::atomic<bool> g_menu_installing{false};
-
-bool exists(const std::string &p) {
-  struct stat st = {};
-  return stat(p.c_str(), &st) == 0;
-}
 
 bool ends_nocase(const std::string &s, const char *e) {
   const size_t n = strlen(e);
