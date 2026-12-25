@@ -11574,7 +11574,48 @@
   function wrapJsx(fn) {
     if (typeof fn !== 'function' || fn.__theme) return fn;
     var core = function (type, props) {
-      if (props && typeof props.testID === 'string') bbTestId(props.testID);
+      /* Fast path: an ordinary Home element that no theme feature can change.
+         It saves the whole wrapper chain (and its helper calls) for the many
+         Views and Texts of a row mount, which is what made tab changes stall
+         on the console. Anything with a testID/name/icon/source/row/strand/
+         menu prop, a special style, a Text with a theme font, or a menu key
+         still goes through the full path below. */
+      if (APP === 'home' && props && typeof props === 'object' && !THEME.measureScreen && !THEME.rowWindow) {
+        var hot = false;
+        if (typeof props.testID === 'string' || typeof props.name === 'string' ||
+            props.focusable === true || props.iconSize != null || props.icon != null ||
+            props.focusStyle !== undefined || props.source != null ||
+            props.selectedItem !== undefined || props.contextItems !== undefined ||
+            props.focusCustomSettings !== undefined || props.experience !== undefined ||
+            props.loadComponents !== undefined || props.hubUrl !== undefined ||
+            props.onRKeyDown !== undefined || props.accountId != null || props.onlineId != null ||
+            props.userId != null || props.marginTop !== undefined || props.ellipsizeMode !== undefined ||
+            ('LazyTileOptionsMenu' in props) ||
+            (typeof arguments[2] === 'string' && arguments[2].indexOf('MENU_ID_') === 0) ||
+            (THEME.fontStyle && T.rn && type === T.rn.Text))
+          hot = true;
+        else {
+          var fst = props.style;
+          if (fst != null) {
+            if (fst === T.root || fst === T.tileImage || fst === T.tileImage2 || fst === T.rowBox ||
+                fst === T.rowWrapStyle || (THEME.tabsFontStyle && fst === T.tabStyle))
+              hot = true;
+            else if (Array.isArray(fst)) {
+              var rws = T.rowWrapStyle, tfs = THEME.tabsFontStyle ? T.tabStyle : null;
+              for (var fi = 0; fi < fst.length; fi++) {
+                var sv = fst[fi];
+                if (Array.isArray(sv)) { hot = true; break; }
+                if (sv != null && (sv === T.root || sv === T.tileImage || sv === T.tileImage2 ||
+                                    sv === T.rowBox || sv === rws || sv === tfs)) { hot = true; break; }
+              }
+            }
+            if (!hot && T.selected && T.selected.has(fst)) hot = true;
+          }
+        }
+        if (!hot) return fn.apply(this, arguments);
+      }
+      T.pf.slow = (T.pf.slow || 0) + 1;
+      if (props && typeof props === 'object' && typeof props.testID === 'string') bbTestId(props.testID);
       if (SYS_APP) {
         if (props && typeof props === 'object') {
           if (DEBUG.sys) {
@@ -11941,10 +11982,21 @@
         var tid = props.testID, pname = props.name;
         if (!PLAIN && props.focusable === true && typeof pname === 'string' && pname)
           try { qrTileKeys(props); } catch (e) { T.errors++; logE('about QR keys: ' + e); }
-        if (tid === 'system-search' || tid === 'system-settings' || THEME.iconsNav) topIcons(props, type);
-        if (THEME.iconsNav || ('LazyTileOptionsMenu' in props && typeof props.onDownKeyDown === 'function')) seeRow(props);
+        if (tid === 'system-search' || tid === 'system-settings' ||
+            (THEME.iconsNav && ((props.iconSize && props.icon != null) || props.focusStyle === 'rectangle')))
+          topIcons(props, type);
+        var rowWrap = false, rowSt2 = props.style;
+        if (THEME.iconsNav && T.rowWrapStyle && rowSt2) {
+          if (rowSt2 === T.rowWrapStyle) rowWrap = true;
+          else if (Array.isArray(rowSt2))
+            for (var rwi = 0; rwi < rowSt2.length && !rowWrap; rwi++)
+              rowWrap = rowSt2[rwi] === T.rowWrapStyle ||
+                        (Array.isArray(rowSt2[rwi]) && hasStyle(rowSt2[rwi], T.rowWrapStyle));
+        }
+        if (rowWrap || ('LazyTileOptionsMenu' in props && typeof props.onDownKeyDown === 'function')) seeRow(props);
         if (THEME.iconsNav && props.focusable === true && typeof pname === 'string') tileLeftKeys(props);
-        iconSfx(props);
+        if (props.onUpKeyDown !== undefined || props.onDownKeyDown !== undefined ||
+            props.onLeftKeyDown !== undefined || props.onRightKeyDown !== undefined) iconSfx(props);
         if ('selectedItem' in props) rowDataSeen(props);
         if (props.experience && extraTabsOn()) favEmptyItem(props);
         if (tid === 'experience-switcher-focus-layer') hubLayer(props);
@@ -12154,14 +12206,8 @@
       return fn.apply(this, arguments);
     };
     var wrapped = function (type, props) {
-      var pf = T.pf;
-      var t0 = pf ? Date.now() : 0;
-      var out = core.apply(this, arguments);
-      if (pf) {
-        pf.calls++;
-        pf.ms += Date.now() - t0;
-      }
-      return out;
+      T.pf.calls++;
+      return core.apply(this, arguments);
     };
     wrapped.__theme = true;
     return wrapped;
@@ -13203,11 +13249,11 @@
             return String(x[0]).slice(0, 40) + ' x' + x[1];
           }).join(', ') : ''), 'H');
       var pf = T.pf || {};
-      log('perf: wrapJsx ' + (pf.calls || 0) + ' calls, ' + (pf.ms || 0) + ' ms | home ' + (pf.home || 0) +
+      log('perf: wrapJsx ' + (pf.calls || 0) + ' calls, ' + (pf.slow || 0) + ' slow | home ' + (pf.home || 0) +
           ' | topIcons ' + (pf.topIcons || 0) + ' | seeRow ' + (pf.seeRow || 0) +
           ' | optionsMenu ' + (pf.optionsMenu || 0) + ' | sysStyle ' + (pf.sysStyle || 0) +
           ' | root ' + (pf.root || 0), 'H');
-      if (pf) pf.calls = pf.ms = pf.home = pf.topIcons = pf.seeRow = pf.optionsMenu = pf.sysStyle = pf.root = 0;
+      if (pf) pf.calls = pf.slow = pf.home = pf.topIcons = pf.seeRow = pf.optionsMenu = pf.sysStyle = pf.root = 0;
       worst = 0;
     }
     T.healthLine = healthLine; /* (harness) */
