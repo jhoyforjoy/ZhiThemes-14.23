@@ -24,7 +24,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /opt/ps5-payload-sdk
-          key: ps5-payload-sdk-dfcd88c5-llvm18-v1
+          key: ps5-payload-sdk-dfcd88c5-llvm18-v2
 
       - name: Build PS5 Payload SDK (includes 14.23 / 14.42)
         if: steps.sdk-cache.outputs.cache-hit != 'true'
@@ -37,9 +37,26 @@ jobs:
           cd /tmp/ps5-payload-sdk-src
           sudo -E env PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk LLVM_CONFIG=$LLVM_CONFIG PATH=$PATH ./libcxx.sh
 
+      - name: Install SDK homebrew libraries (libcurl, OpenSSL, CA bundle)
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o /tmp/ps5-payload-dev.tar.gz \
+            https://github.com/ps5-payload-dev/pacbrew-repo/releases/latest/download/ps5-payload-dev.tar.gz
+          mkdir -p /tmp/sdkbrew
+          tar -xzf /tmp/ps5-payload-dev.tar.gz -C /tmp/sdkbrew
+          ls /tmp/sdkbrew
+          HOMEBREW="$(find /tmp/sdkbrew -type d -path '*/target/user/homebrew' | head -1)"
+          test -n "$HOMEBREW"
+          echo "homebrew dir: $HOMEBREW"
+          sudo mkdir -p /opt/ps5-payload-sdk/target/user
+          sudo cp -a "$HOMEBREW" /opt/ps5-payload-sdk/target/user/homebrew
+
       - name: Check SDK
         run: |
-          ls -la /opt/ps5-payload-sdk/bin/prospero-cmake /opt/ps5-payload-sdk/target/lib/libc++.a
+          ls -la /opt/ps5-payload-sdk/bin/prospero-cmake \
+            /opt/ps5-payload-sdk/target/lib/libc++.a \
+            /opt/ps5-payload-sdk/target/user/homebrew/lib/libcurl.a \
+            /opt/ps5-payload-sdk/target/user/homebrew/etc/ca-bundle.crt
 
       - name: Build ZhiThemes.elf
         env:
