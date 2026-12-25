@@ -360,9 +360,10 @@ void handle(int fd) {
 
   const size_t want = content_length(head);
   /* POST /install?name=<file name>[&replace=<theme>]: the editor's Install. The .ztheme (or
-     an older theme file) is written to Install/.editor-upload.part while it
-     arrives, installed like the Home menu does (same checks, older files
-     translated) and deleted; the theme is used. {"theme":"<name>"} */
+     an older theme file) is received as Install/.editor-upload.part, moved to
+     Install/<file name> (kept there, never deleted) and installed from that
+     file like the Home menu does (same checks, older files translated). The
+     theme is used. {"theme":"<name>"} */
   if (method == "POST" && path == "/install") {
     const std::string fname = query_value(query, "name");
     if (want == 0 || want > ((uint64_t)4u << 30)) {
@@ -404,12 +405,37 @@ void handle(int fd) {
       zt_logl('W', "web: Install %s: upload cut (%zu of %zu bytes)", fname.c_str(), got, want);
       return reply(fd, 500, "Error", "text/plain", "the file did not arrive whole");
     }
+    /* Keep the uploaded .ztheme in Install/ (it is never deleted): sanitize
+       its name, do not overwrite a file already there, and install from the
+       kept file so the start and the menu see it as installed. */
+    const std::string wanted = fname.empty() ? std::string("theme.ztheme") : fname;
+    std::string safe;
+    for (unsigned char c : wanted)
+      safe += (isalnum(c) || c == '.' || c == '_' || c == '-') ? (char)c : '_';
+    while (!safe.empty() && safe.front() == '.')
+      safe.erase(safe.begin());
+    if (safe.empty())
+      safe = "theme.ztheme";
+    if (safe.size() > 100)
+      safe.resize(100);
+    const std::string idir = std::string(ZT_DIR "/Install");
+    const size_t kdot = safe.rfind('.');
+    const std::string kbase = kdot == std::string::npos || kdot == 0 ? safe : safe.substr(0, kdot);
+    const std::string kext = kdot == std::string::npos || kdot == 0 ? std::string() : safe.substr(kdot);
+    std::string keep = idir + "/" + safe;
+    for (int i = 2; access(keep.c_str(), F_OK) == 0 && i < 1000; ++i)
+      keep = idir + "/" + kbase + "-" + std::to_string(i) + kext;
+    if (rename(temp.c_str(), keep.c_str()) != 0) {
+      unlink(temp.c_str());
+      zt_logl('W', "web: Install %s: cannot keep the file in Install", fname.c_str());
+      return reply(fd, 500, "Error", "text/plain", "cannot save the file in Install");
+    }
     std::string theme;
     /* &replace=<theme>: that theme is replaced (else a name already there gets -2) */
-    const std::string err = zt_install_file(temp, fname.empty() ? std::string("theme.ztheme") : fname, &theme,
+    const std::string err = zt_install_file(keep, keep.substr(idir.size() + 1), &theme,
                                             query_value(query, "replace"));
-    unlink(temp.c_str());
     if (!err.empty()) {
+      rename(keep.c_str(), (keep + ".failed").c_str());
       zt_logl('W', "web: Install %s: %s", fname.c_str(), err.c_str());
       return reply(fd, 400, "Bad Request", "text/plain", err);
     }

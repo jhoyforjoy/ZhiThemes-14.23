@@ -17,8 +17,10 @@ later version. See LICENSE and NOTICE.  */
    module's start). The theme becomes Themes/<name>/ (theme.json + its
    files; a name already there is kept: the new one becomes <name>-2,
    -3...), the folders / custom tile choices of the theme in use are kept,
-   and it becomes the theme in use. A file of Install/ is then deleted; one
-   that is not a theme becomes <file>.failed (kept, not tried again).
+   and it becomes the theme in use. A file of Install/ is kept there and
+   recorded as installed (it is only installed again when the file changes,
+   or from the menu); one that is not a theme becomes <file>.failed (kept,
+   not tried again).
    zt_theme_pack_* make the .ztheme of a theme (the editor's Download). */
 
 #include "zt_storage.hpp"
@@ -642,20 +644,36 @@ void zt_install_dropped() {
   if (names.empty())
     return;
   std::sort(names.begin(), names.end());
+  const std::vector<Record> done_before = records();
   std::string last;
   int done = 0;
   for (const std::string &f : names) {
     const std::string path = std::string(ZT_INSTALL "/") + f;
+    Found cur;
+    cur.path = path;
+    cur.name = f;
+    cur.from = "install";
+    struct stat st = {};
+    if (stat(path.c_str(), &st) == 0) {
+      cur.size = (long long)st.st_size;
+      cur.mtime = (long long)st.st_mtime;
+    }
+    const Record *old = find_record(done_before, cur);
+    const bool same = old && old->size == cur.size && old->mtime == cur.mtime &&
+                      zt_theme_name_ok(old->theme) && exists(zt_theme_file(old->theme));
+    if (same)
+      continue; /* already installed from this very file; it stays in Install */
     const size_t dot = f.rfind('.');
     const std::string stem = dot == std::string::npos || dot == 0 ? f : f.substr(0, dot);
     std::string theme;
     const time_t t0 = time(nullptr);
-    const std::string err = install_one(path, stem, &theme);
+    const std::string err = install_one(path, stem, &theme,
+                                        old && zt_theme_name_ok(old->theme) ? old->theme : std::string());
     if (err.empty()) {
-      unlink(path.c_str());
+      record_install(cur, theme); /* the file stays in Install, marked as installed */
       last = theme;
       ++done;
-      zt_log("install: %s done in %ld s, deleted from Install", f.c_str(), (long)(time(nullptr) - t0));
+      zt_log("install: %s done in %ld s, kept in Install", f.c_str(), (long)(time(nullptr) - t0));
     } else {
       rename(path.c_str(), (path + ".failed").c_str());
       tell(f + " not installed: " + err + " (now " + f + ".failed)");
@@ -717,12 +735,14 @@ struct Found {
   std::string state = "new", theme;
 };
 
-/* Themes/.installed, one line per USB file installed:
-   <file name>|<size>|<mtime>|<theme> (the last install of that name) */
+/* Themes/.installed, one line per file installed:
+   <file name>|<size>|<mtime>|<theme>|<from> (the last install of that name;
+   the 5th field is "usb" or "install"; older lines without it are USB) */
 #define ZT_INSTALLED ZT_THEMES "/.installed"
 struct Record {
   std::string file, theme;
-  long long size, mtime;
+  std::string from = "usb";
+  long long size = 0, mtime = 0;
 };
 
 std::vector<Record> records() {
@@ -739,17 +759,40 @@ std::vector<Record> records() {
                  c = b == std::string::npos ? b : l.find('|', b + 1);
     if (c == std::string::npos)
       continue;
-    out.push_back({l.substr(0, a), l.substr(c + 1), atoll(l.c_str() + a + 1), atoll(l.c_str() + b + 1)});
+    const size_t d = l.find('|', c + 1);
+    Record r;
+    r.file = l.substr(0, a);
+    r.size = atoll(l.c_str() + a + 1);
+    r.mtime = atoll(l.c_str() + b + 1);
+    r.theme = d == std::string::npos ? l.substr(c + 1) : l.substr(c + 1, d - c - 1);
+    r.from = d == std::string::npos ? std::string("usb") : l.substr(d + 1);
+    out.push_back(r);
   }
   fclose(fp);
   return out;
 }
 
+const Record *find_record(const std::vector<Record> &list, const Found &f) {
+  const std::string from = f.from == "usb" ? "usb" : "install";
+  for (const Record &r : list)
+    if (r.from == from && r.file == f.name)
+      return &r;
+  return nullptr;
+}
+
 void record_install(const Found &f, const std::string &theme) {
+  const std::string from = f.from == "usb" ? "usb" : "install";
   std::vector<Record> list = records();
-  list.erase(std::remove_if(list.begin(), list.end(), [&](const Record &r) { return r.file == f.name; }),
+  list.erase(std::remove_if(list.begin(), list.end(),
+                            [&](const Record &r) { return r.from == from && r.file == f.name; }),
              list.end());
-  list.push_back({f.name, theme, f.size, f.mtime});
+  Record rec;
+  rec.file = f.name;
+  rec.theme = theme;
+  rec.size = f.size;
+  rec.mtime = f.mtime;
+  rec.from = from;
+  list.push_back(rec);
   if (list.size() > 200)
     list.erase(list.begin(), list.begin() + (list.size() - 200));
   const std::string temp = std::string(ZT_INSTALLED) + ".tmp";
@@ -757,7 +800,7 @@ void record_install(const Found &f, const std::string &theme) {
   if (!fp)
     return;
   for (const Record &r : list)
-    fprintf(fp, "%s|%lld|%lld|%s\n", r.file.c_str(), r.size, r.mtime, r.theme.c_str());
+    fprintf(fp, "%s|%lld|%lld|%s|%s\n", r.file.c_str(), r.size, r.mtime, r.theme.c_str(), r.from.c_str());
   fclose(fp);
   rename(temp.c_str(), ZT_INSTALLED);
 }
@@ -850,17 +893,14 @@ std::vector<Found> found_files() {
     scan_dir(usb + "/Themes", "usb", 1, out);
     scan_dir(usb, "usb", 2, out);
   }
-  /* a USB file installed before (Themes/.installed) */
+  /* a file installed before (USB stick or kept in Install/): mark it */
   const std::vector<Record> done = records();
   for (Found &f : out) {
-    if (f.from != "usb")
+    const Record *r = find_record(done, f);
+    if (!r || !zt_theme_name_ok(r->theme) || !exists(zt_theme_file(r->theme)))
       continue;
-    for (const Record &r : done) {
-      if (r.file != f.name || !zt_theme_name_ok(r.theme) || !exists(zt_theme_file(r.theme)))
-        continue;
-      f.theme = r.theme;
-      f.state = r.size == f.size && r.mtime == f.mtime ? "installed" : "update";
-    }
+    f.theme = r->theme;
+    f.state = r->size == f.size && r->mtime == f.mtime ? "installed" : "update";
   }
   scan_dir(ZT_INSTALL, "install", 0, out);
   return out;
@@ -907,14 +947,11 @@ void *install_thread(void *arg) {
   menu_tell("installing " + f.name + (usb ? " from USB..." : " from the Install folder..."));
   std::string theme;
   const time_t t0 = time(nullptr);
-  /* a newer copy of a USB file installed before replaces its theme */
-  const std::string err = install_one(f.path, stem, &theme, usb && f.state == "update" ? f.theme : std::string());
+  /* a newer copy of a USB or Install file installed before replaces its theme */
+  const std::string err = install_one(f.path, stem, &theme, f.state == "update" ? f.theme : std::string());
   if (err.empty()) {
-    /* the USB stick is left as it is; Install/ is emptied as at the start */
-    if (!usb)
-      unlink(f.path.c_str());
-    else
-      record_install(f, theme); /* shown as "(installed)" from now on */
+    /* the file is kept where it is (USB stick or Install/) and marked as installed */
+    record_install(f, theme);
     zt_stock_set(false);
     zt_log("menu: %s -> %s in %ld s", f.path.c_str(), theme.c_str(), (long)(time(nullptr) - t0));
     menu_tell("theme " + theme + " installed" + (usb ? " from USB" : "") + " and in use" +
@@ -1013,6 +1050,21 @@ std::string zt_install_file(const std::string &path, const std::string &file_nam
   const std::string err = install_one(path, stem, theme, replace);
   if (err.empty()) {
     zt_stock_set(false);
+    /* the editor's upload stays in Install/: record it so the start and the
+       menu see it as installed and do not install it again */
+    const std::string dir = std::string(ZT_INSTALL "/");
+    if (path.compare(0, dir.size(), dir) == 0) {
+      Found f;
+      f.path = path;
+      f.name = path.substr(dir.size());
+      f.from = "install";
+      struct stat st = {};
+      if (!f.name.empty() && f.name[0] != '.' && stat(path.c_str(), &st) == 0) {
+        f.size = (long long)st.st_size;
+        f.mtime = (long long)st.st_mtime;
+        record_install(f, *theme);
+      }
+    }
     zt_log("install: %s (editor) -> %s in %ld s", file_name.c_str(), theme->c_str(), (long)(time(nullptr) - t0));
   }
   g_menu_installing.store(false);
