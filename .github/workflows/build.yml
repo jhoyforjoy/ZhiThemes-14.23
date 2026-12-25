@@ -17,7 +17,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-18 lld-18 llvm-18 cmake ninja-build \
-            python3 python3-pyelftools libssl-dev xz-utils curl unzip wget build-essential
+            python3 python3-pyelftools libssl-dev xz-utils curl unzip wget build-essential \
+            librsvg2-bin pkg-config
 
       - name: Cache PS5 Payload SDK
         id: sdk-cache
