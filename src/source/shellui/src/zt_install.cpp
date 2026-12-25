@@ -625,6 +625,85 @@ std::string install_one(const std::string &path, const std::string &stem, std::s
   return "";
 }
 
+struct Found {
+  std::string path, name, from;
+  long long size = 0, mtime = 0;
+  /* files: "new", "installed" (same name, size and date as a file
+     installed before, its theme still there) or "update" (same name,
+     other size or date) */
+  std::string state = "new", theme;
+};
+
+/* Themes/.installed, one line per file installed:
+   <file name>|<size>|<mtime>|<theme>|<from> (the last install of that name;
+   the 5th field is "usb" or "install"; older lines without it are USB) */
+#define ZT_INSTALLED ZT_THEMES "/.installed"
+struct Record {
+  std::string file, theme;
+  std::string from = "usb";
+  long long size = 0, mtime = 0;
+};
+
+std::vector<Record> records() {
+  std::vector<Record> out;
+  FILE *fp = fopen(ZT_INSTALLED, "r");
+  if (!fp)
+    return out;
+  char line[512];
+  while (fgets(line, sizeof(line), fp)) {
+    std::string l = line;
+    while (!l.empty() && (l.back() == 10 || l.back() == 13))
+      l.pop_back();
+    const size_t a = l.find('|'), b = a == std::string::npos ? a : l.find('|', a + 1),
+                 c = b == std::string::npos ? b : l.find('|', b + 1);
+    if (c == std::string::npos)
+      continue;
+    const size_t d = l.find('|', c + 1);
+    Record r;
+    r.file = l.substr(0, a);
+    r.size = atoll(l.c_str() + a + 1);
+    r.mtime = atoll(l.c_str() + b + 1);
+    r.theme = d == std::string::npos ? l.substr(c + 1) : l.substr(c + 1, d - c - 1);
+    r.from = d == std::string::npos ? std::string("usb") : l.substr(d + 1);
+    out.push_back(r);
+  }
+  fclose(fp);
+  return out;
+}
+
+const Record *find_record(const std::vector<Record> &list, const Found &f) {
+  const std::string from = f.from == "usb" ? "usb" : "install";
+  for (const Record &r : list)
+    if (r.from == from && r.file == f.name)
+      return &r;
+  return nullptr;
+}
+
+void record_install(const Found &f, const std::string &theme) {
+  const std::string from = f.from == "usb" ? "usb" : "install";
+  std::vector<Record> list = records();
+  list.erase(std::remove_if(list.begin(), list.end(),
+                            [&](const Record &r) { return r.from == from && r.file == f.name; }),
+             list.end());
+  Record rec;
+  rec.file = f.name;
+  rec.theme = theme;
+  rec.size = f.size;
+  rec.mtime = f.mtime;
+  rec.from = from;
+  list.push_back(rec);
+  if (list.size() > 200)
+    list.erase(list.begin(), list.begin() + (list.size() - 200));
+  const std::string temp = std::string(ZT_INSTALLED) + ".tmp";
+  FILE *fp = fopen(temp.c_str(), "w");
+  if (!fp)
+    return;
+  for (const Record &r : list)
+    fprintf(fp, "%s|%lld|%lld|%s|%s\n", r.file.c_str(), r.size, r.mtime, r.theme.c_str(), r.from.c_str());
+  fclose(fp);
+  rename(temp.c_str(), ZT_INSTALLED);
+}
+
 } // namespace
 
 void zt_install_dropped() {
@@ -724,85 +803,6 @@ bool usb_off() {
       return true;
   }
   return false;
-}
-
-struct Found {
-  std::string path, name, from;
-  long long size = 0, mtime = 0;
-  /* USB files: "new", "installed" (same name, size and date as a
-     file installed before, its theme still there) or "update" (same name,
-     other size or date) */
-  std::string state = "new", theme;
-};
-
-/* Themes/.installed, one line per file installed:
-   <file name>|<size>|<mtime>|<theme>|<from> (the last install of that name;
-   the 5th field is "usb" or "install"; older lines without it are USB) */
-#define ZT_INSTALLED ZT_THEMES "/.installed"
-struct Record {
-  std::string file, theme;
-  std::string from = "usb";
-  long long size = 0, mtime = 0;
-};
-
-std::vector<Record> records() {
-  std::vector<Record> out;
-  FILE *fp = fopen(ZT_INSTALLED, "r");
-  if (!fp)
-    return out;
-  char line[512];
-  while (fgets(line, sizeof(line), fp)) {
-    std::string l = line;
-    while (!l.empty() && (l.back() == 10 || l.back() == 13))
-      l.pop_back();
-    const size_t a = l.find('|'), b = a == std::string::npos ? a : l.find('|', a + 1),
-                 c = b == std::string::npos ? b : l.find('|', b + 1);
-    if (c == std::string::npos)
-      continue;
-    const size_t d = l.find('|', c + 1);
-    Record r;
-    r.file = l.substr(0, a);
-    r.size = atoll(l.c_str() + a + 1);
-    r.mtime = atoll(l.c_str() + b + 1);
-    r.theme = d == std::string::npos ? l.substr(c + 1) : l.substr(c + 1, d - c - 1);
-    r.from = d == std::string::npos ? std::string("usb") : l.substr(d + 1);
-    out.push_back(r);
-  }
-  fclose(fp);
-  return out;
-}
-
-const Record *find_record(const std::vector<Record> &list, const Found &f) {
-  const std::string from = f.from == "usb" ? "usb" : "install";
-  for (const Record &r : list)
-    if (r.from == from && r.file == f.name)
-      return &r;
-  return nullptr;
-}
-
-void record_install(const Found &f, const std::string &theme) {
-  const std::string from = f.from == "usb" ? "usb" : "install";
-  std::vector<Record> list = records();
-  list.erase(std::remove_if(list.begin(), list.end(),
-                            [&](const Record &r) { return r.from == from && r.file == f.name; }),
-             list.end());
-  Record rec;
-  rec.file = f.name;
-  rec.theme = theme;
-  rec.size = f.size;
-  rec.mtime = f.mtime;
-  rec.from = from;
-  list.push_back(rec);
-  if (list.size() > 200)
-    list.erase(list.begin(), list.begin() + (list.size() - 200));
-  const std::string temp = std::string(ZT_INSTALLED) + ".tmp";
-  FILE *fp = fopen(temp.c_str(), "w");
-  if (!fp)
-    return;
-  for (const Record &r : list)
-    fprintf(fp, "%s|%lld|%lld|%s|%s\n", r.file.c_str(), r.size, r.mtime, r.theme.c_str(), r.from.c_str());
-  fclose(fp);
-  rename(temp.c_str(), ZT_INSTALLED);
 }
 
 /* any: the Install/ filter (every file but .x, .failed, .part, .tmp);
